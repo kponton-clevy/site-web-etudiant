@@ -1,6 +1,8 @@
 # BinfoLingo
 
-BinfoLingo est une application web de révision pour les étudiants en BINFO. Elle transforme les questions des cours et des examens en leçons courtes et interactives, dans un parcours inspiré des applications d'apprentissage gamifiées.
+BinfoLingo est une application de bureau multiplateforme pour réviser les cours et examens BINFO. Elle transforme les questions en leçons courtes et interactives, dans un parcours inspiré des applications d'apprentissage gamifiées. La progression est conservée localement, sans compte.
+
+Des installateurs bêta sont disponibles pour Windows, macOS et Linux. Une version navigateur/PWA reste aussi utilisable.
 
 ## Aperçu
 
@@ -20,49 +22,49 @@ BinfoLingo est une application web de révision pour les étudiants en BINFO. El
 - **Révision espacée et favoris** : questions à revoir automatiquement, quiz et fiches de mémorisation.
 - **Statistiques détaillées** : maîtrise par matière, thèmes à retravailler et résultats d'examen.
 - **Sauvegarde de progression** : export JSON, import validé avec confirmation de remplacement et réinitialisation depuis les paramètres.
-- **Progression enregistrée localement** dans le navigateur (`localStorage`), sans compte ni envoi vers un serveur.
-- **Application installable et utilisable hors ligne** : après une première ouverture sur HTTPS ou localhost, le site, les banques et les formules restent disponibles hors connexion.
+- **Progression enregistrée localement** sur l'appareil (`localStorage`), sans compte ni envoi vers un serveur.
+- **Utilisation hors ligne** : l'application de bureau embarque les banques et les formules; la version PWA les met en cache après une première ouverture sur HTTPS ou localhost.
 - **Confort d'utilisation** : formules rendues localement avec KaTeX, thèmes clair/sombre, effets sonores et interface adaptée au mobile.
 
 Les questions sont identifiées comme annales ou exercices générés dans l'interface afin de distinguer leur source.
 
-## Démarrer le site
+## Télécharger l'application
 
-Le projet est une application statique : aucune compilation ni installation de dépendances n'est requise. Depuis la racine du dépôt, lance un serveur local :
+La dernière version bêta est publiée sur [GitHub Releases](https://github.com/kponton-clevy/site-web-etudiant/releases/tag/v0.1.0-beta.1) :
+
+- **Windows** : installateur `.exe` (x64).
+- **macOS** : image `.dmg` universelle pour Intel et Apple Silicon.
+- **Linux** : `.AppImage` ou paquet Debian `.deb` (x64).
+
+Les installateurs Windows et macOS ne sont pas signés; le système peut afficher un avertissement au premier lancement. Cette version est une bêta.
+
+## Utiliser la version navigateur/PWA
+
+Le dépôt contient aussi une version statique, utilisable dans un navigateur et installable comme PWA. Aucune dépendance n'est requise pour la servir localement :
 
 ```bash
 python3 -m http.server 8000
 ```
 
-Ouvre ensuite [http://localhost:8000](http://localhost:8000).
+Ouvre ensuite [http://localhost:8000](http://localhost:8000). Le service worker met en cache l'application et les banques après la première ouverture. Les polices web demandent une connexion; une police système de remplacement est utilisée hors ligne.
 
-Le service worker met en cache l'application et les banques lors de la première ouverture. Les polices web demandent une connexion, mais une police système de remplacement est utilisée hors ligne.
+## Développement de l'application de bureau
 
-## Applications de bureau bêta
-
-BinfoLingo peut aussi être lancé comme application de bureau Electron :
-
-- **Windows** : installateur NSIS `.exe` (x64).
-- **macOS** : image `.dmg` universelle (Apple Silicon et Intel).
-- **Linux** : `.AppImage` et paquet Debian `.deb` (x64).
-
-Les versions bêta sont construites séparément sur des runners natifs Windows, macOS et Linux par GitHub Actions. Après un push sur `main`, télécharge les installateurs depuis les artefacts du workflow **Build desktop beta**. Les builds bêta ne sont pas signés : Windows et macOS peuvent afficher un avertissement de sécurité au premier lancement.
-
-Pour démarrer l'application en développement, installe Node.js 22 ou ultérieur, puis lance :
+Installe Node.js 22 ou ultérieur, puis lance Electron en mode développement :
 
 ```bash
 npm ci
 npm start
 ```
 
-Pour construire localement, utilise `npm run build:win`, `npm run build:mac` ou `npm run build:linux` sur le système correspondant.
+Pour construire un installateur localement, utilise `npm run build:win`, `npm run build:mac` ou `npm run build:linux` sur le système correspondant. Les versions distribuées sont générées par GitHub Actions sur des runners natifs.
 
 ## Structure du projet
 
 ```text
 .
-├── index.html          # Point d'entrée de l'application
-├── desktop/main.cjs    # Fenêtre Electron et sécurité du rendu
+├── index.html          # Interface partagée avec la version navigateur/PWA
+├── desktop/main.cjs    # Point d'entrée Electron et sécurité du rendu
 ├── package.json        # Scripts et configuration des installateurs
 ├── package-lock.json   # Versions reproductibles des outils de build
 ├── .github/workflows/  # Builds bêta natifs pour les trois systèmes
