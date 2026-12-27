@@ -1,0 +1,82 @@
+{
+  "name": "binfolingo",
+  "version": "0.1.0-beta.1",
+  "private": true,
+  "description": "Application de révision BINFO multiplateforme",
+  "author": "BinfoLingo",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis --x64",
+    "build:mac": "electron-builder --mac dmg --universal",
+    "build:linux": "electron-builder --linux --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "overrides": {
+    "@electron/universal": "3.0.6",
+    "minimatch": "11.0.28",
+    "semver": "7.8.6",
+    "tar": "8.2.2"
+  },
+  "build": {
+    "appId": "fr.binfolingo.desktop",
+    "productName": "BinfoLingo",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "desktop/**/*",
+      "index.html",
+      "styles.css",
+      "manifest.webmanifest",
+      "sw.js",
+      "assets/**/*",
+      "data/**/*",
+      "js/**/*",
+      "vendor/katex/**/*"
+    ],
+    "mac": {
+      "icon": "assets/icon.icns",
+      "category": "public.app-category.education",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["universal"]
+        }
+      ],
+      "identity": null
+    },
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "linux": {
+      "icon": "assets/icon.png",
+      "category": "Education",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": ["x64"]
+        },
+        {
+          "target": "deb",
+          "arch": ["x64"]
+        }
+      ]
+    }
+  }
+}

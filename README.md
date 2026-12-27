@@ -38,11 +38,35 @@ Ouvre ensuite [http://localhost:8000](http://localhost:8000).
 
 Le service worker met en cache l'application et les banques lors de la première ouverture. Les polices web demandent une connexion, mais une police système de remplacement est utilisée hors ligne.
 
+## Applications de bureau bêta
+
+BinfoLingo peut aussi être lancé comme application de bureau Electron :
+
+- **Windows** : installateur NSIS `.exe` (x64).
+- **macOS** : image `.dmg` universelle (Apple Silicon et Intel).
+- **Linux** : `.AppImage` et paquet Debian `.deb` (x64).
+
+Les versions bêta sont construites séparément sur des runners natifs Windows, macOS et Linux par GitHub Actions. Après un push sur `main`, télécharge les installateurs depuis les artefacts du workflow **Build desktop beta**. Les builds bêta ne sont pas signés : Windows et macOS peuvent afficher un avertissement de sécurité au premier lancement.
+
+Pour démarrer l'application en développement, installe Node.js 22 ou ultérieur, puis lance :
+
+```bash
+npm ci
+npm start
+```
+
+Pour construire localement, utilise `npm run build:win`, `npm run build:mac` ou `npm run build:linux` sur le système correspondant.
+
 ## Structure du projet
 
 ```text
 .
 ├── index.html          # Point d'entrée de l'application
+├── desktop/main.cjs    # Fenêtre Electron et sécurité du rendu
+├── package.json        # Scripts et configuration des installateurs
+├── package-lock.json   # Versions reproductibles des outils de build
+├── .github/workflows/  # Builds bêta natifs pour les trois systèmes
+├── assets/             # Icônes web et icônes natives
 ├── manifest.webmanifest # Métadonnées d'installation PWA
 ├── sw.js               # Cache hors ligne de l'application et des banques
 ├── styles.css          # Styles et mise en page responsive
