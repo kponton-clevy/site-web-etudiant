@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BinfoLingo — Révise tes examens BINFO comme sur Duolingo</title>
+  <meta name="description" content="Plateforme de révision interactive de type Duolingo basée sur les annales BINFO (Semestres 1 à 5)." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%2358CC02'/%3E%3Ccircle cx='23' cy='28' r='9' fill='%23fff'/%3E%3Ccircle cx='41' cy='28' r='9' fill='%23fff'/%3E%3Ccircle cx='23' cy='29' r='4.5' fill='%233C3C3C'/%3E%3Ccircle cx='41' cy='29' r='4.5' fill='%233C3C3C'/%3E%3Cpath d='M26 38 L32 45 L38 38 Z' fill='%23FFC800'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <div id="app" class="app-shell">
+    <!-- Rendered dynamically by js/app.js -->
+  </div>
+
+  <!-- Modal container -->
+  <div id="modal-root" aria-live="polite"></div>
+
+  <!-- Toast container -->
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <!-- Core Data Registry -->
+  <script src="data/registry.js"></script>
+  <!-- Question Banks (loaded dynamically) -->
+  <script>
+    window.BinfoSemesterLoading = {};
+    window.loadSemester = (semId) => {
+      const key = String(semId);
+      if (window.BinfoSemesterLoading[key]) return window.BinfoSemesterLoading[key];
+
+      window.BinfoSemesterLoading[key] = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = `data/sem${key}.js`;
+        script.async = true;
+        script.onload = () => resolve(true);
+        script.onerror = () => reject(new Error(`Impossible de charger le semestre ${key}`));
+        document.head.appendChild(script);
+      });
+
+      return window.BinfoSemesterLoading[key];
+    };
+
+    // Initial load of Semester 1
+    loadSemester(1);
+  </script>
+
+  <!-- App Modules -->
+  <script src="js/sound.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/mascot.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
