@@ -3,13 +3,17 @@
   "version": "0.1.0-beta.1",
   "private": true,
   "description": "Application de révision BINFO multiplateforme",
-  "author": "BinfoLingo",
+  "author": {
+    "name": "BinfoLingo",
+    "email": "kponton-clevy@users.noreply.github.com"
+  },
+  "desktopName": "fr.binfolingo.desktop",
   "main": "desktop/main.cjs",
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win nsis --x64",
-    "build:mac": "electron-builder --mac dmg --universal",
-    "build:linux": "electron-builder --linux --x64"
+    "build:win": "electron-builder --win nsis --x64 --publish never",
+    "build:mac": "electron-builder --mac dmg --universal --publish never",
+    "build:linux": "electron-builder --linux --x64 --publish never"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -67,6 +71,8 @@
     "linux": {
       "icon": "assets/icon.png",
       "category": "Education",
+      "maintainer": "BinfoLingo <kponton-clevy@users.noreply.github.com>",
+      "syncDesktopName": true,
       "target": [
         {
           "target": "AppImage",
