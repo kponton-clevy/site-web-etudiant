@@ -25,8 +25,14 @@
     catalogSemester: null,
     quiz: null,
     lastResult: null,
-    modal: null
+    modal: null,
+    searchFilters: { query: "", semester: "all", subject: "all", difficulty: "all", source: "all", year: "" },
+    searchResults: null,
+    flashcardIndex: 0,
+    flashcardRevealed: false,
+    pendingImport: null
   };
+  let examTimerId = null;
 
   /* ----------------------------------------------------------------------
      Helpers & Data Indexing
@@ -98,6 +104,11 @@
       showToast("Ce semestre n'est pas encore disponible hors connexion.");
       return false;
     });
+  }
+
+  function ensureAllSemestersLoaded() {
+    return Promise.all(window.BinfoData.semesters.map((sem) => ensureSemesterLoaded(sem.id)))
+      .then((results) => results.every(Boolean));
   }
 
   function getAllQuestions() {
@@ -229,8 +240,40 @@
     return copy;
   }
 
+  function formatTimer(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    const remainder = seconds % 60;
+    return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+  }
+
+  function stopExamTimer() {
+    if (examTimerId !== null) {
+      clearInterval(examTimerId);
+      examTimerId = null;
+    }
+  }
+
+  function tickExamTimer() {
+    const qz = ui.quiz;
+    if (!qz || qz.mode !== "exam") {
+      stopExamTimer();
+      return;
+    }
+    const remaining = Math.max(0, Math.ceil((qz.deadlineAt - Date.now()) / 1000));
+    const timer = document.getElementById("quiz-timer");
+    if (timer) {
+      timer.textContent = formatTimer(remaining);
+      timer.classList.toggle("is-low", remaining <= 60);
+    }
+    if (remaining === 0) {
+      stopExamTimer();
+      finishQuiz(true);
+    }
+  }
+
   function startQuiz(config) {
-    // config: { title, lessonKey, questions, mode: "lesson"|"review"|"practice"|"quick", semesterId, subjectId }
+    // config: { title, lessonKey, questions, mode, semesterId, subjectId, durationMinutes }
+    stopExamTimer();
     const qs = config.questions.map((q) => prepareQuestion(q));
     if (!qs.length) {
       showToast("Aucune question disponible pour ce filtre.");
@@ -253,6 +296,8 @@
       maxCombo: 0,
       realCorrect: 0,
       startedAt: Date.now(),
+      durationMinutes: config.durationMinutes || 0,
+      deadlineAt: config.mode === "exam" ? Date.now() + config.durationMinutes * 60 * 1000 : null,
       // Current question interactive state
       selectedOption: null, // mcq / tf
       selectedMulti: new Set(), // multi
@@ -271,6 +316,9 @@
     window.BinfoSound.click();
     render();
     focusInputIfNeeded();
+    if (ui.quiz.mode === "exam") {
+      examTimerId = setInterval(tickExamTimer, 250);
+    }
   }
 
   function startLessonByKey(lessonKey) {
@@ -344,6 +392,95 @@
         questions: shuffle(pool).slice(0, Math.min(8, pool.length)),
         semesterId: semId,
         subjectId: sem.subjects[0].id
+      });
+    });
+  }
+
+  function startScheduledReview() {
+    showToast("Chargement des questions à réviser…");
+    ensureAllSemestersLoaded().then((loaded) => {
+      if (!loaded) {
+        showToast("Certaines banques de questions n'ont pas pu être chargées.");
+        return;
+      }
+      const dueIds = new Set(window.BinfoStorage.getDueReviewIds());
+      const questions = getAllQuestions().filter((q) => dueIds.has(q.id));
+      if (!questions.length) {
+        showToast("Aucune question à réviser aujourd'hui.");
+        render();
+        return;
+      }
+      startQuiz({
+        title: "Révision espacée",
+        mode: "review",
+        questions: shuffle(questions).slice(0, 20),
+        semesterId: window.BinfoStorage.getState().activeSemester,
+        subjectId: window.BinfoStorage.getState().activeSubject
+      });
+    });
+  }
+
+  function getFavoriteQuestions() {
+    const favoriteIds = window.BinfoStorage.getState().favoriteIds;
+    return getAllQuestions().filter((q) => favoriteIds[q.id]);
+  }
+
+  function loadFavoritesAndRun(callback) {
+    showToast("Chargement des banques de questions…");
+    ensureAllSemestersLoaded().then((loaded) => {
+      if (!loaded) {
+        showToast("Certaines banques de questions n'ont pas pu être chargées.");
+        return;
+      }
+      callback();
+    });
+  }
+
+  function startFavoriteQuiz() {
+    loadFavoritesAndRun(() => {
+      const questions = getFavoriteQuestions();
+      if (!questions.length) {
+        showToast("Ajoute d'abord des questions à tes favoris.");
+        return;
+      }
+      startQuiz({
+        title: "Quiz de mes favoris",
+        mode: "practice",
+        questions: shuffle(questions).slice(0, 20),
+        semesterId: window.BinfoStorage.getState().activeSemester,
+        subjectId: window.BinfoStorage.getState().activeSubject
+      });
+    });
+  }
+
+  function startExam() {
+    const state = window.BinfoStorage.getState();
+    const sem = getSemester(state.activeSemester);
+    const subject = getSubject(state.activeSemester, state.activeSubject);
+    const durationMinutes = Number(document.getElementById("exam-duration")?.value || 30);
+    if (![10, 20, 30, 45, 60].includes(durationMinutes)) {
+      showToast("Choisis une durée d'examen valide.");
+      return;
+    }
+    ensureSemesterLoaded(state.activeSemester).then((loaded) => {
+      if (!loaded) {
+        showToast("La banque de questions n'a pas pu être chargée.");
+        return;
+      }
+      const pool = getRawQuestions(state.activeSemester, state.activeSubject)
+        .filter((q) => state.sourceFilter === "all" ||
+          (state.sourceFilter === "real" ? !q.isGenerated : q.isGenerated));
+      if (!pool.length) {
+        showToast("Aucune question disponible pour cet examen.");
+        return;
+      }
+      startQuiz({
+        title: `Examen blanc · ${subject.name}`,
+        mode: "exam",
+        questions: shuffle(pool).slice(0, Math.min(20, pool.length)),
+        semesterId: sem.id,
+        subjectId: subject.id,
+        durationMinutes
       });
     });
   }
@@ -445,6 +582,9 @@
     qz.feedbackAnswerText = formatCorrectAnswer(q);
     if (!qz.firstTrySeen.has(q.id)) qz.firstTrySeen.add(q.id);
     if (!qz.retryIds.has(q.id)) qz.retryIds.add(q.id);
+    if (qz.mode === "exam") {
+      window.BinfoStorage.recordAnswer(q, false, q.semesterId || qz.semesterId, q.subjectId || qz.subjectId);
+    }
     window.BinfoSound.wrong();
     render();
   }
@@ -457,7 +597,7 @@
     const wasWrong = qz.status === "wrong";
     qz.queue.shift();
 
-    if (wasWrong && qz.mode !== "quick") {
+    if (wasWrong && qz.mode !== "quick" && qz.mode !== "exam") {
       // Put back at end of queue to reinforce mastery, just like Duolingo!
       const retryCopy = prepareQuestion(q);
       retryCopy._isRetry = true;
@@ -489,13 +629,16 @@
     focusInputIfNeeded();
   }
 
-  function finishQuiz() {
+  function finishQuiz(timeExpired = false) {
     const qz = ui.quiz;
+    if (!qz) return;
+    stopExamTimer();
+    ui.modal = null;
     const elapsedSec = Math.max(1, Math.round((Date.now() - qz.startedAt) / 1000));
     const accuracy = Math.round((qz.firstTryCorrect / Math.max(1, qz.initialTotal)) * 100);
     const isPerfect = accuracy === 100;
-    const xpBase = qz.initialTotal * 5;
-    const xpBonus = isPerfect ? 15 : qz.maxCombo >= 3 ? 8 : 0;
+    const xpBase = qz.mode === "exam" ? qz.firstTryCorrect * 5 : qz.initialTotal * 5;
+    const xpBonus = qz.mode === "exam" ? 0 : isPerfect ? 15 : qz.maxCombo >= 3 ? 8 : 0;
     const xpEarned = xpBase + xpBonus;
 
     // Practice / review mode restores hearts!
@@ -503,7 +646,15 @@
       window.BinfoStorage.refillHearts(2);
     }
 
-    const newBadges = window.BinfoStorage.completeLesson(qz.lessonKey, xpEarned, accuracy, isPerfect);
+    const newBadges = qz.mode === "exam"
+      ? window.BinfoStorage.completeExam({
+        accuracy,
+        correct: qz.firstTryCorrect,
+        total: qz.initialTotal,
+        durationMinutes: qz.durationMinutes,
+        xpEarned
+      })
+      : window.BinfoStorage.completeLesson(qz.lessonKey, xpEarned, accuracy, isPerfect);
 
     ui.lastResult = {
       title: qz.title,
@@ -512,8 +663,10 @@
       isPerfect,
       elapsedSec,
       realCorrect: qz.realCorrect,
+      firstTryCorrect: qz.firstTryCorrect,
       total: qz.initialTotal,
       mode: qz.mode,
+      timeExpired,
       newBadges
     };
     ui.quiz = null;
@@ -597,6 +750,7 @@
   function renderSidebar() {
     const state = window.BinfoStorage.getState();
     const mistakesCount = state.mistakes.length;
+    const activeView = ["search", "flashcards"].includes(ui.view) ? "practice" : ui.view;
     const navItems = [
       { id: "learn", icon: "🗺️", label: "Apprendre" },
       { id: "subjects", icon: "📚", label: "Matières" },
@@ -617,7 +771,7 @@
         ${navItems
           .map(
             (n) => `
-          <button class="nav-item ${ui.view === n.id ? "active" : ""}" data-action="go-view" data-view="${n.id}">
+          <button class="nav-item ${activeView === n.id ? "active" : ""}" data-action="go-view" data-view="${n.id}">
             <span class="nav-icon">${n.icon}</span>
             <span class="nav-label-text">${n.label}</span>
             ${n.badge ? `<span class="nav-badge">${n.badge}</span>` : ""}
@@ -642,6 +796,7 @@
   function renderMobileChrome() {
     const state = window.BinfoStorage.getState();
     const mistakesCount = state.mistakes.length;
+    const activeView = ["search", "flashcards"].includes(ui.view) ? "practice" : ui.view;
     const navItems = [
       { id: "learn", icon: "🗺️", label: "Parcours" },
       { id: "subjects", icon: "📚", label: "Matières" },
@@ -665,7 +820,7 @@
         ${navItems
           .map(
             (n) => `
-          <button class="mobile-nav-btn ${ui.view === n.id ? "active" : ""}" data-action="go-view" data-view="${n.id}">
+          <button class="mobile-nav-btn ${activeView === n.id ? "active" : ""}" data-action="go-view" data-view="${n.id}">
             <span class="nav-icon">${n.icon}</span>
             <span>${n.label}</span>
             ${n.badge ? `<span class="mobile-nav-dot">${n.badge}</span>` : ""}
@@ -988,6 +1143,8 @@
     const state = window.BinfoStorage.getState();
     const subj = getSubject(state.activeSemester, state.activeSubject);
     const sem = getSemester(state.activeSemester);
+    const dueCount = window.BinfoStorage.getDueReviewIds().length;
+    const favoriteCount = Object.keys(state.favoriteIds).length;
     const mistakeItems = state.mistakes
       .map((m) => ({ m, q: findQuestionById(m.id) }))
       .filter((x) => x.q);
@@ -1000,12 +1157,49 @@
 
       <div class="practice-cards">
         <div class="practice-card">
+          <div class="practice-card-icon">⏱️</div>
+          <h3>Examen blanc</h3>
+          <p>Un test chronométré sur ${escapeHtml(subj.name)} (${sem.short}), avec jusqu'à 20 questions.</p>
+          <label class="practice-control-label" for="exam-duration">Durée</label>
+          <select id="exam-duration" class="form-select">
+            ${[10, 20, 30, 45, 60].map((minutes) => `<option value="${minutes}" ${minutes === 30 ? "selected" : ""}>${minutes} minutes</option>`).join("")}
+          </select>
+          <button class="btn btn-green btn-block" data-action="start-exam">Démarrer l'examen</button>
+        </div>
+
+        <div class="practice-card">
+          <div class="practice-card-icon">🧠</div>
+          <h3>Révision espacée (${dueCount})</h3>
+          <p>Retrouve les questions dues aujourd'hui grâce aux rappels de mémorisation.</p>
+          <button class="btn btn-purple btn-block" data-action="start-scheduled-review" ${dueCount === 0 ? "disabled" : ""}>
+            ${dueCount ? "Réviser maintenant" : "À jour !"}
+          </button>
+        </div>
+
+        <div class="practice-card">
           <div class="practice-card-icon">🩹</div>
           <h3>Revoir mes erreurs (${mistakeItems.length})</h3>
           <p>Retente exactement les questions que tu as manquées. Chaque session rend jusqu'à <strong>+2 ❤️</strong>.</p>
           <button class="btn btn-red btn-block" data-action="start-mistakes" ${mistakeItems.length === 0 ? "disabled" : ""}>
             ${mistakeItems.length ? "Corriger mes erreurs" : "Aucune erreur !"}
           </button>
+        </div>
+
+        <div class="practice-card">
+          <div class="practice-card-icon">⭐</div>
+          <h3>Mes favoris (${favoriteCount})</h3>
+          <p>Retrouve tes questions enregistrées et révise-les en quiz ou en fiches.</p>
+          <div class="practice-card-actions">
+            <button class="btn btn-blue btn-block" data-action="start-favorite-quiz" ${favoriteCount === 0 ? "disabled" : ""}>Quiz favoris</button>
+            <button class="btn btn-outline btn-block" data-action="open-flashcards">Fiches</button>
+          </div>
+        </div>
+
+        <div class="practice-card">
+          <div class="practice-card-icon">🔎</div>
+          <h3>Rechercher une question</h3>
+          <p>Filtre les questions par semestre, matière, difficulté, origine ou année.</p>
+          <button class="btn btn-blue btn-block" data-action="open-search">Ouvrir la recherche</button>
         </div>
 
         <div class="practice-card">
@@ -1055,12 +1249,182 @@
     `;
   }
 
+  function renderSearchView() {
+    const filters = ui.searchFilters;
+    const subjectOptions = window.BinfoData.semesters.flatMap((sem) =>
+      sem.subjects.map((subject) => ({
+        value: `${sem.id}|${subject.id}`,
+        label: `${sem.short} · ${subject.name}`
+      }))
+    );
+    const results = ui.searchResults === null
+      ? null
+      : ui.searchResults.map((id) => findQuestionById(id)).filter(Boolean);
+
+    return `
+      <div class="page-header">
+        <h1 class="page-title">Recherche de questions</h1>
+        <p class="page-subtitle">Explore toutes les banques chargées localement et lance un quiz ciblé.</p>
+      </div>
+      <form class="panel-card search-form" data-form="question-search">
+        <label class="search-field search-query-field">
+          <span>Mots-clés</span>
+          <input name="query" type="search" value="${escapeHtml(filters.query)}" placeholder="Ex. intégrale, graphe, mémoire…" />
+        </label>
+        <label class="search-field">
+          <span>Semestre</span>
+          <select name="semester" class="form-select">
+            <option value="all">Tous</option>
+            ${window.BinfoData.semesters.map((sem) => `<option value="${sem.id}" ${filters.semester === sem.id ? "selected" : ""}>${sem.name}</option>`).join("")}
+          </select>
+        </label>
+        <label class="search-field">
+          <span>Matière</span>
+          <select name="subject" class="form-select">
+            <option value="all">Toutes</option>
+            ${subjectOptions.map((subject) => `<option value="${escapeHtml(subject.value)}" ${filters.subject === subject.value ? "selected" : ""}>${escapeHtml(subject.label)}</option>`).join("")}
+          </select>
+        </label>
+        <label class="search-field">
+          <span>Difficulté</span>
+          <select name="difficulty" class="form-select">
+            <option value="all" ${filters.difficulty === "all" ? "selected" : ""}>Toutes</option>
+            ${[1, 2, 3].map((level) => `<option value="${level}" ${filters.difficulty === String(level) ? "selected" : ""}>${level}/3</option>`).join("")}
+          </select>
+        </label>
+        <label class="search-field">
+          <span>Origine</span>
+          <select name="source" class="form-select">
+            <option value="all" ${filters.source === "all" ? "selected" : ""}>Toutes</option>
+            <option value="real" ${filters.source === "real" ? "selected" : ""}>Annales</option>
+            <option value="generated" ${filters.source === "generated" ? "selected" : ""}>Exercices générés</option>
+          </select>
+        </label>
+        <label class="search-field">
+          <span>Année</span>
+          <input name="year" type="number" min="2000" max="2100" value="${escapeHtml(filters.year)}" placeholder="Toutes" />
+        </label>
+        <button class="btn btn-blue search-submit" type="submit">Rechercher</button>
+      </form>
+      ${results === null ? "" : `
+        <div class="search-results-heading">
+          <h2>${results.length} résultat${results.length > 1 ? "s" : ""}</h2>
+          <button class="btn btn-green btn-sm" data-action="start-search-quiz" ${results.length === 0 ? "disabled" : ""}>Quiz (${Math.min(results.length, 20)} questions)</button>
+        </div>
+        ${results.length ? `<div class="search-results-list">
+          ${results.slice(0, 50).map((q) => `
+            <article class="search-result-card">
+              <div>
+                <p class="search-result-question">${escapeHtml(q.question)}</p>
+                <p class="search-result-meta">${escapeHtml(getSemester(q.semesterId).short)} · ${escapeHtml(getSubject(q.semesterId, q.subjectId).name)} · ${escapeHtml(q.unit)} · ${escapeHtml(q.source)}</p>
+              </div>
+              <button class="favorite-button ${window.BinfoStorage.getState().favoriteIds[q.id] ? "is-favorite" : ""}" data-action="toggle-favorite" data-id="${escapeHtml(q.id)}" aria-label="${window.BinfoStorage.getState().favoriteIds[q.id] ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${Boolean(window.BinfoStorage.getState().favoriteIds[q.id])}">${window.BinfoStorage.getState().favoriteIds[q.id] ? "★" : "☆"}</button>
+            </article>
+          `).join("")}
+        </div>${results.length > 50 ? `<p class="panel-sub">Affichage des 50 premières questions. Affine les filtres pour réduire les résultats.</p>` : ""}`
+        : `<div class="empty-state"><h3>Aucune question trouvée</h3><p>Essaie d'élargir tes filtres ou de modifier les mots-clés.</p></div>`}
+      `}
+      <button class="btn btn-outline btn-sm" data-action="go-view" data-view="practice">← Retour aux révisions</button>
+    `;
+  }
+
+  function renderFlashcardsView() {
+    const questions = getFavoriteQuestions();
+    const q = questions[ui.flashcardIndex] || null;
+    if (!q) {
+      return `
+        <div class="page-header">
+          <h1 class="page-title">Fiches de révision</h1>
+          <p class="page-subtitle">Les questions mises en favori deviennent des fiches à mémoriser.</p>
+        </div>
+        <div class="empty-state">
+          <h3>Aucun favori pour le moment</h3>
+          <p>Ajoute des questions avec l'étoile pendant un quiz ou dans la recherche.</p>
+          <button class="btn btn-blue" data-action="go-view" data-view="practice">Retour aux révisions</button>
+        </div>
+      `;
+    }
+
+    const subject = getSubject(q.semesterId, q.subjectId);
+    return `
+      <div class="page-header">
+        <h1 class="page-title">Fiches de révision</h1>
+        <p class="page-subtitle">${ui.flashcardIndex + 1} / ${questions.length} · ${escapeHtml(subject.name)} · ${escapeHtml(q.unit)}</p>
+      </div>
+      <article class="flashcard">
+        <div class="flashcard-label">${q.isGenerated ? "Exercice généré" : "Annale"} · ${escapeHtml(q.source)}</div>
+        <div class="flashcard-question">${escapeHtml(q.question)}</div>
+        ${q.code ? `<pre class="code-block"><code>${escapeHtml(q.code)}</code></pre>` : ""}
+        ${ui.flashcardRevealed
+          ? `<div class="flashcard-answer"><strong>Réponse</strong><p>${escapeHtml(formatCorrectAnswer(q))}</p>${q.explanation ? `<p class="flashcard-explanation">${escapeHtml(q.explanation)}</p>` : ""}</div>`
+          : `<button class="btn btn-blue" data-action="reveal-flashcard">Afficher la réponse</button>`}
+        <button class="favorite-button is-favorite flashcard-favorite" data-action="toggle-favorite" data-id="${escapeHtml(q.id)}" aria-label="Retirer des favoris" aria-pressed="true">★</button>
+      </article>
+      <div class="flashcard-controls">
+        <button class="btn btn-outline" data-action="flashcard-previous" ${ui.flashcardIndex === 0 ? "disabled" : ""}>← Précédente</button>
+        <button class="btn btn-green" data-action="flashcard-next" ${ui.flashcardIndex >= questions.length - 1 ? "disabled" : ""}>Suivante →</button>
+      </div>
+      <button class="btn btn-outline btn-sm" data-action="go-view" data-view="practice">← Retour aux révisions</button>
+    `;
+  }
+
+  function runQuestionSearch(form) {
+    const data = new FormData(form);
+    ui.searchFilters = {
+      query: String(data.get("query") || "").trim(),
+      semester: String(data.get("semester") || "all"),
+      subject: String(data.get("subject") || "all"),
+      difficulty: String(data.get("difficulty") || "all"),
+      source: String(data.get("source") || "all"),
+      year: String(data.get("year") || "").trim()
+    };
+    showToast("Recherche dans les banques de questions…");
+    ensureAllSemestersLoaded().then((loaded) => {
+      if (!loaded) {
+        showToast("Certaines banques de questions n'ont pas pu être chargées.");
+        return;
+      }
+      const normalize = (text) => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const query = normalize(ui.searchFilters.query);
+      ui.searchResults = getAllQuestions()
+        .filter((q) => {
+          const semMatches = ui.searchFilters.semester === "all" || q.semesterId === ui.searchFilters.semester;
+          const subjectMatches = ui.searchFilters.subject === "all" || `${q.semesterId}|${q.subjectId}` === ui.searchFilters.subject;
+          const difficultyMatches = ui.searchFilters.difficulty === "all" || String(q.difficulty) === ui.searchFilters.difficulty;
+          const sourceMatches = ui.searchFilters.source === "all" ||
+            (ui.searchFilters.source === "generated" ? q.isGenerated : !q.isGenerated);
+          const yearMatches = !ui.searchFilters.year || String(q.source).includes(ui.searchFilters.year);
+          const searchable = normalize([q.question, q.unit, q.source, q.explanation, ...(q.options || [])].join(" "));
+          return semMatches && subjectMatches && difficultyMatches && sourceMatches && yearMatches && (!query || searchable.includes(query));
+        })
+        .map((q) => q.id);
+      render();
+    });
+  }
+
   function renderBadgesView() {
     const state = window.BinfoStorage.getState();
     const globalAcc = state.totalAnswered ? Math.round((state.totalCorrect / state.totalAnswered) * 100) : 0;
     const realMastered = Object.keys(state.answeredRealIds).length;
     const allQs = getAllQuestions();
     const totalReal = allQs.filter((q) => !q.isGenerated).length;
+    const subjectProgress = window.BinfoData.semesters.flatMap((sem) =>
+      sem.subjects.map((subject) => ({
+        semester: sem.short,
+        subject,
+        stats: getSubjectStats(sem.id, subject.id)
+      }))
+    );
+    const weakTopics = state.mistakes.reduce((topics, mistake) => {
+      const q = findQuestionById(mistake.id);
+      if (!q) return topics;
+      const key = `${q.semesterId}|${q.subjectId}|${q.unit}`;
+      if (!topics[key]) topics[key] = { semesterId: q.semesterId, subjectId: q.subjectId, unit: q.unit, count: 0 };
+      topics[key].count += 1;
+      return topics;
+    }, {});
+    const topWeakTopics = Object.values(weakTopics).sort((a, b) => b.count - a.count).slice(0, 5);
+    const recentExams = state.examResults.slice(-5).reverse();
 
     return `
       <div class="page-header">
@@ -1084,6 +1448,37 @@
         <div class="kpi-card">
           <div class="kpi-icon">🎓</div>
           <div><div class="kpi-val">${realMastered}/${totalReal}</div><div class="kpi-label">Annales réussies</div></div>
+        </div>
+      </div>
+
+      <div class="analytics-grid">
+        <section class="panel-card">
+          <h3>📚 Maîtrise par matière</h3>
+          <div class="subject-progress-list">
+            ${subjectProgress.map(({ semester, subject, stats }) => `
+              <div class="subject-progress-row">
+                <div class="subject-progress-label">
+                  <span>${subject.emoji} ${escapeHtml(subject.name)} <small>${escapeHtml(semester)}</small></span>
+                  <strong>${stats.mastered}/${stats.total}</strong>
+                </div>
+                <div class="progress-track"><div class="progress-fill" style="width:${stats.pct}%;background:${subject.color};"></div></div>
+              </div>
+            `).join("")}
+          </div>
+        </section>
+        <div class="analytics-side">
+          <section class="panel-card">
+            <h3>🎯 À retravailler</h3>
+            ${topWeakTopics.length ? `<ol class="weak-topic-list">${topWeakTopics.map((topic) => `
+              <li><span>${escapeHtml(getSemester(topic.semesterId).short)} · ${escapeHtml(getSubject(topic.semesterId, topic.subjectId).name)}<br /><strong>${escapeHtml(topic.unit)}</strong></span><b>${topic.count}</b></li>
+            `).join("")}</ol>` : `<p class="panel-sub">Aucune erreur enregistrée pour le moment.</p>`}
+          </section>
+          <section class="panel-card">
+            <h3>⏱️ Examens blancs (${state.examResults.length})</h3>
+            ${recentExams.length ? `<ol class="exam-history-list">${recentExams.map((exam) => `
+              <li><span>${new Date(exam.completedAt).toLocaleDateString("fr-FR")} · ${exam.correct}/${exam.total} · ${exam.durationMinutes} min</span><strong>${exam.accuracy}%</strong></li>
+            `).join("")}</ol>` : `<p class="panel-sub">Tes résultats d'examen apparaîtront ici.</p>`}
+          </section>
         </div>
       </div>
 
@@ -1114,9 +1509,18 @@
             )
             .join("")}
         </div>
-        <button class="btn btn-outline btn-sm" data-action="confirm-reset">
-          Réinitialiser ma progression
+        <p class="panel-sub">Cette action efface définitivement ta progression enregistrée sur cet appareil.</p>
+        <button class="btn btn-red btn-sm" data-action="confirm-reset">
+          Réinitialiser toute ma progression
         </button>
+        <hr class="settings-divider" />
+        <h3>💾 Sauvegarde</h3>
+        <p class="panel-sub">Exporte tes données ou importe une sauvegarde en remplaçant la progression actuelle.</p>
+        <div class="backup-actions">
+          <button class="btn btn-outline btn-sm" data-action="export-progress">Exporter ma progression</button>
+          <button class="btn btn-blue btn-sm" data-action="choose-import">Importer une sauvegarde</button>
+          <input id="progress-import-file" type="file" accept="application/json,.json" hidden />
+        </div>
       </div>
     `;
   }
@@ -1314,8 +1718,9 @@
             </div>
           </div>
           ${qz.combo >= 2 ? `<span class="quiz-combo">🔥 ×${qz.combo}</span>` : ""}
+          ${qz.mode === "exam" ? `<span class="quiz-timer" id="quiz-timer" role="timer" aria-label="Temps restant" aria-live="off">${formatTimer(Math.max(0, Math.ceil((qz.deadlineAt - Date.now()) / 1000)))}</span>` : ""}
           <div class="quiz-hearts ${qz.status === "wrong" && qz.mode === "lesson" ? "shake" : ""}">
-            ${qz.mode === "lesson" ? renderHeartsIcons(state.hearts, state.maxHearts) : "∞"}
+            ${qz.mode === "lesson" ? renderHeartsIcons(state.hearts, state.maxHearts) : qz.mode === "exam" ? "EXAMEN" : "∞"}
           </div>
         </header>
 
@@ -1326,6 +1731,7 @@
               ${q.isGenerated ? "✨ Exercice généré" : "🎓 Annale"} • ${escapeHtml(q.source)}
             </span>
             <span class="difficulty-dots" title="Difficulté ${q.difficulty}/3">${diffDots}</span>
+            <button class="favorite-button ${state.favoriteIds[q.id] ? "is-favorite" : ""}" data-action="toggle-favorite" data-id="${escapeHtml(q.id)}" aria-label="${state.favoriteIds[q.id] ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${Boolean(state.favoriteIds[q.id])}">${state.favoriteIds[q.id] ? "★" : "☆"}</button>
           </div>
 
           ${q._isRetry ? `<div class="retry-banner">🔁 On réessaie celle-ci !</div>` : ""}
@@ -1355,9 +1761,9 @@
     return `
       <div class="complete-screen">
         ${window.BinfoMascot.owlSvg("happy", 150)}
-        <h1 class="complete-title">${r.isPerfect ? "Leçon parfaite ! 💎" : "Leçon terminée ! 🎉"}</h1>
+        <h1 class="complete-title">${r.mode === "exam" ? (r.timeExpired ? "Temps écoulé !" : "Examen terminé !") : r.isPerfect ? "Leçon parfaite ! 💎" : "Leçon terminée ! 🎉"}</h1>
         <p class="complete-sub">
-          ${escapeHtml(r.title)} • <strong>${r.realCorrect}</strong> vraie${r.realCorrect > 1 ? "s" : ""} annale${r.realCorrect > 1 ? "s" : ""} maîtrisée${r.realCorrect > 1 ? "s" : ""}
+          ${escapeHtml(r.title)} • ${r.mode === "exam" ? `<strong>${r.firstTryCorrect || 0}/${r.total}</strong> bonnes réponses${r.timeExpired ? " · examen interrompu par le chronomètre" : ""}` : `<strong>${r.realCorrect}</strong> vraie${r.realCorrect > 1 ? "s" : ""} annale${r.realCorrect > 1 ? "s" : ""} maîtrisée${r.realCorrect > 1 ? "s" : ""}`}
         </p>
 
         <div class="complete-stats">
@@ -1457,6 +1863,8 @@
     else if (ui.view === "subjects") mainContent = renderSubjectsView();
     else if (ui.view === "practice") mainContent = renderPracticeView();
     else if (ui.view === "badges") mainContent = renderBadgesView();
+    else if (ui.view === "search") mainContent = renderSearchView();
+    else if (ui.view === "flashcards") mainContent = renderFlashcardsView();
 
     appEl.innerHTML = `
       ${renderMobileChrome()}
@@ -1499,6 +1907,12 @@
         if (ui.view === "subjects") ui.catalogSemester = window.BinfoStorage.getState().activeSemester;
         window.BinfoSound.click();
         render();
+        if (ui.view === "practice" || ui.view === "badges") {
+          ensureAllSemestersLoaded().then((loaded) => {
+            if (!loaded) showToast("Certaines banques de questions n'ont pas pu être chargées.");
+            render();
+          });
+        }
         window.scrollTo({ top: 0, behavior: "smooth" });
         break;
       }
@@ -1558,6 +1972,103 @@
         break;
       case "start-sem-mix":
         startSemesterMix(el.dataset.sem);
+        break;
+      case "start-exam":
+        startExam();
+        break;
+      case "start-scheduled-review":
+        startScheduledReview();
+        break;
+      case "start-favorite-quiz":
+        startFavoriteQuiz();
+        break;
+      case "open-search":
+        ui.view = "search";
+        ui.searchResults = null;
+        render();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        break;
+      case "open-flashcards":
+        loadFavoritesAndRun(() => {
+          ui.view = "flashcards";
+          ui.flashcardIndex = 0;
+          ui.flashcardRevealed = false;
+          render();
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+        break;
+      case "start-search-quiz": {
+        const questions = (ui.searchResults || [])
+          .map((id) => findQuestionById(id))
+          .filter(Boolean)
+          .slice(0, 20);
+        startQuiz({
+          title: "Quiz de recherche",
+          mode: "practice",
+          questions,
+          semesterId: window.BinfoStorage.getState().activeSemester,
+          subjectId: window.BinfoStorage.getState().activeSubject
+        });
+        break;
+      }
+      case "toggle-favorite": {
+        const isFavorite = window.BinfoStorage.toggleFavorite(el.dataset.id);
+        if (ui.view === "flashcards" && !isFavorite) {
+          ui.flashcardIndex = Math.max(0, Math.min(ui.flashcardIndex, getFavoriteQuestions().length - 1));
+          ui.flashcardRevealed = false;
+        }
+        render();
+        break;
+      }
+      case "reveal-flashcard":
+        ui.flashcardRevealed = true;
+        render();
+        break;
+      case "flashcard-previous":
+        ui.flashcardIndex = Math.max(0, ui.flashcardIndex - 1);
+        ui.flashcardRevealed = false;
+        render();
+        break;
+      case "flashcard-next":
+        ui.flashcardIndex = Math.min(getFavoriteQuestions().length - 1, ui.flashcardIndex + 1);
+        ui.flashcardRevealed = false;
+        render();
+        break;
+      case "export-progress": {
+        const blob = new Blob([JSON.stringify(window.BinfoStorage.createBackup(), null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `binfolingo-progression-${new Date().toISOString().slice(0, 10)}.json`;
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast("Sauvegarde exportée.");
+        break;
+      }
+      case "choose-import":
+        document.getElementById("progress-import-file")?.click();
+        break;
+      case "cancel-import":
+        ui.pendingImport = null;
+        ui.modal = null;
+        renderModal();
+        break;
+      case "confirm-import":
+        try {
+          window.BinfoStorage.importBackup(ui.pendingImport);
+          ui.pendingImport = null;
+          ui.modal = null;
+          ui.quiz = null;
+          ui.view = "learn";
+          showToast("Progression importée.");
+          render();
+        } catch (error) {
+          console.error("Impossible d'importer la sauvegarde :", error);
+          showToast(error.message || "La sauvegarde n'a pas pu être importée.");
+        }
         break;
       case "dismiss-mistake":
         window.BinfoStorage.removeMistake(el.dataset.id);
@@ -1639,6 +2150,7 @@
         renderModal();
         break;
       case "quit-quiz":
+        stopExamTimer();
         ui.modal = null;
         ui.quiz = null;
         ui.view = "learn";
@@ -1648,7 +2160,7 @@
         ui.modal = {
           mood: "think",
           title: "Réinitialiser toute ta progression ?",
-          body: "Ton XP, ta série, tes leçons validées et tes badges seront remis à zéro.",
+          body: "Ton XP, ta série, tes favoris, tes révisions programmées, ton historique d'examens, tes erreurs, tes leçons et tes badges seront effacés.",
           buttons: [
             { label: "Annuler", cls: "btn-blue", action: "close-modal" },
             { label: "Oui, tout effacer", cls: "btn-red", action: "do-reset" }
@@ -1664,8 +2176,42 @@
         break;
       case "close-modal":
         ui.modal = null;
+        ui.pendingImport = null;
         renderModal();
         break;
+    }
+  });
+
+  document.addEventListener("submit", (e) => {
+    const form = e.target.closest('[data-form="question-search"]');
+    if (!form) return;
+    e.preventDefault();
+    runQuestionSearch(form);
+  });
+
+  document.addEventListener("change", async (e) => {
+    if (e.target.id !== "progress-import-file") return;
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const payload = JSON.parse(await file.text());
+      window.BinfoStorage.validateBackup(payload);
+      ui.pendingImport = payload;
+      ui.modal = {
+        mood: "think",
+        title: "Remplacer la progression actuelle ?",
+        body: "Cette sauvegarde remplacera toutes les données de progression actuellement enregistrées sur cet appareil. Cette action ne peut pas être annulée.",
+        buttons: [
+          { label: "Annuler", cls: "btn-outline", action: "cancel-import" },
+          { label: "Remplacer ma progression", cls: "btn-blue", action: "confirm-import" }
+        ]
+      };
+      renderModal();
+    } catch (error) {
+      console.error("Fichier de sauvegarde invalide :", error);
+      showToast(error.message || "Impossible de lire ce fichier de sauvegarde.");
+    } finally {
+      e.target.value = "";
     }
   });
 

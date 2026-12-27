@@ -3,6 +3,127 @@
    ========================================================================== */
 (function () {
   const KEY = "binfolingo_state_v1";
+  const SCHEMA_VERSION = 2;
+  const REVIEW_INTERVALS = [1, 3, 7, 14, 30];
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  function isRecord(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  }
+
+  function validId(value) {
+    return typeof value === "string" && value.length > 0 && value.length <= 256 &&
+      value !== "__proto__" && value !== "constructor" && value !== "prototype";
+  }
+
+  function boundedNumber(value, fallback, min = 0, max = Number.MAX_SAFE_INTEGER) {
+    return typeof value === "number" && Number.isFinite(value)
+      ? Math.min(max, Math.max(min, value))
+      : fallback;
+  }
+
+  function normalizeBooleanMap(value) {
+    const result = {};
+    if (!isRecord(value)) return result;
+    for (const [id, enabled] of Object.entries(value)) {
+      if (validId(id) && enabled === true) result[id] = true;
+    }
+    return result;
+  }
+
+  function normalizeCompletedLessons(value) {
+    const result = {};
+    if (!isRecord(value)) return result;
+    for (const [id, entry] of Object.entries(value)) {
+      if (!validId(id) || !isRecord(entry)) continue;
+      result[id] = {
+        bestAccuracy: boundedNumber(entry.bestAccuracy, 0, 0, 100),
+        completions: Math.floor(boundedNumber(entry.completions, 0)),
+        lastAt: boundedNumber(entry.lastAt, 0)
+      };
+    }
+    return result;
+  }
+
+  function normalizeReviewSchedule(value) {
+    const result = {};
+    if (!isRecord(value)) return result;
+    for (const [id, entry] of Object.entries(value)) {
+      if (!validId(id) || !isRecord(entry)) continue;
+      result[id] = {
+        box: Math.floor(boundedNumber(entry.box, 0, 0, REVIEW_INTERVALS.length)),
+        dueAt: boundedNumber(entry.dueAt, Date.now()),
+        lastReviewedAt: boundedNumber(entry.lastReviewedAt, 0),
+        intervalDays: boundedNumber(entry.intervalDays, 0, 0, REVIEW_INTERVALS[REVIEW_INTERVALS.length - 1])
+      };
+    }
+    return result;
+  }
+
+  function normalizeMistakes(value) {
+    if (!Array.isArray(value)) return [];
+    return value
+      .filter((item) => isRecord(item) && validId(item.id) && validId(item.subjectId) && validId(item.semesterId))
+      .slice(0, 500)
+      .map((item) => ({
+        id: item.id,
+        subjectId: item.subjectId,
+        semesterId: item.semesterId,
+        missedAt: boundedNumber(item.missedAt, Date.now())
+      }));
+  }
+
+  function normalizeExamResults(value) {
+    if (!Array.isArray(value)) return [];
+    return value
+      .filter((item) => isRecord(item))
+      .slice(-50)
+      .map((item) => ({
+        accuracy: boundedNumber(item.accuracy, 0, 0, 100),
+        correct: Math.floor(boundedNumber(item.correct, 0)),
+        total: Math.floor(boundedNumber(item.total, 0)),
+        durationMinutes: Math.floor(boundedNumber(item.durationMinutes, 0, 0, 1440)),
+        completedAt: boundedNumber(item.completedAt, Date.now())
+      }));
+  }
+
+  function normalizeState(candidate) {
+    const defaults = defaultState();
+    if (!isRecord(candidate)) return defaults;
+    const semester = /^s[1-5]$/.test(candidate.activeSemester) ? candidate.activeSemester : defaults.activeSemester;
+    const sourceFilter = ["all", "real", "generated"].includes(candidate.sourceFilter)
+      ? candidate.sourceFilter
+      : defaults.sourceFilter;
+    return {
+      ...defaults,
+      schemaVersion: SCHEMA_VERSION,
+      onboarded: typeof candidate.onboarded === "boolean" ? candidate.onboarded : defaults.onboarded,
+      activeSemester: semester,
+      activeSubject: validId(candidate.activeSubject) ? candidate.activeSubject : defaults.activeSubject,
+      xp: Math.floor(boundedNumber(candidate.xp, defaults.xp)),
+      dailyXp: Math.floor(boundedNumber(candidate.dailyXp, defaults.dailyXp)),
+      dailyGoal: Math.floor(boundedNumber(candidate.dailyGoal, defaults.dailyGoal, 1, 10000)),
+      lastStudyDate: typeof candidate.lastStudyDate === "string" ? candidate.lastStudyDate : null,
+      streak: Math.floor(boundedNumber(candidate.streak, defaults.streak)),
+      hearts: Math.floor(boundedNumber(candidate.hearts, defaults.hearts, 0, defaults.maxHearts)),
+      maxHearts: defaults.maxHearts,
+      sound: typeof candidate.sound === "boolean" ? candidate.sound : defaults.sound,
+      theme: ["light", "dark"].includes(candidate.theme) ? candidate.theme : defaults.theme,
+      sourceFilter,
+      completedLessons: normalizeCompletedLessons(candidate.completedLessons),
+      answeredCorrectIds: normalizeBooleanMap(candidate.answeredCorrectIds),
+      answeredRealIds: normalizeBooleanMap(candidate.answeredRealIds),
+      mistakes: normalizeMistakes(candidate.mistakes),
+      unlockedBadges: normalizeBooleanMap(candidate.unlockedBadges),
+      perfectLessons: Math.floor(boundedNumber(candidate.perfectLessons, defaults.perfectLessons)),
+      totalAnswered: Math.floor(boundedNumber(candidate.totalAnswered, defaults.totalAnswered)),
+      totalCorrect: Math.floor(boundedNumber(candidate.totalCorrect, defaults.totalCorrect)),
+      lessonsCompletedCount: Math.floor(boundedNumber(candidate.lessonsCompletedCount, defaults.lessonsCompletedCount)),
+      favoriteIds: normalizeBooleanMap(candidate.favoriteIds),
+      reviewSchedule: normalizeReviewSchedule(candidate.reviewSchedule),
+      examResults: normalizeExamResults(candidate.examResults)
+    };
+  }
 
   function todayStr() {
     const d = new Date();
@@ -17,6 +138,7 @@
 
   function defaultState() {
     return {
+      schemaVersion: SCHEMA_VERSION,
       onboarded: false,
       activeSemester: "s1",
       activeSubject: "maths_discretes_1",
@@ -38,7 +160,10 @@
       perfectLessons: 0,
       totalAnswered: 0,
       totalCorrect: 0,
-      lessonsCompletedCount: 0
+      lessonsCompletedCount: 0,
+      favoriteIds: {},
+      reviewSchedule: {},
+      examResults: []
     };
   }
 
@@ -49,7 +174,7 @@
       const raw = localStorage.getItem(KEY);
       if (!raw) return defaultState();
       const parsed = JSON.parse(raw);
-      const merged = Object.assign(defaultState(), parsed);
+      const merged = normalizeState(parsed);
       // Reset daily XP if new day
       const today = todayStr();
       if (merged.lastStudyDate !== today) {
@@ -59,7 +184,8 @@
         }
       }
       return merged;
-    } catch {
+    } catch (error) {
+      console.error("Impossible de lire la progression locale :", error);
       return defaultState();
     }
   }
@@ -67,9 +193,31 @@
   function save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(state));
-    } catch {
-      // ignore quota errors
+    } catch (error) {
+      console.error("Impossible d'enregistrer la progression locale :", error);
+      throw error;
     }
+  }
+
+  function createBackup() {
+    return {
+      format: "binfolingo-progress",
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      state: JSON.parse(JSON.stringify(state))
+    };
+  }
+
+  function validateBackup(payload) {
+    if (
+      !isRecord(payload) ||
+      payload.format !== "binfolingo-progress" ||
+      ![1, SCHEMA_VERSION].includes(payload.schemaVersion) ||
+      !isRecord(payload.state)
+    ) {
+      throw new Error("Le fichier ne contient pas une sauvegarde BinfoLingo valide.");
+    }
+    return normalizeState(payload.state);
   }
 
   const BADGES = [
@@ -128,9 +276,42 @@
     getState() {
       return state;
     },
+    REVIEW_INTERVALS,
     update(patch) {
       Object.assign(state, patch);
       save();
+      return state;
+    },
+    toggleFavorite(questionId) {
+      if (!validId(questionId)) throw new Error("Identifiant de question invalide.");
+      if (state.favoriteIds[questionId]) {
+        delete state.favoriteIds[questionId];
+      } else {
+        state.favoriteIds[questionId] = true;
+      }
+      save();
+      return Boolean(state.favoriteIds[questionId]);
+    },
+    getDueReviewIds(now = Date.now()) {
+      return Object.entries(state.reviewSchedule)
+        .filter(([, entry]) => entry.dueAt <= now)
+        .map(([id]) => id);
+    },
+    createBackup,
+    validateBackup,
+    importBackup(payload) {
+      const imported = validateBackup(payload);
+      if (imported.lastStudyDate !== todayStr()) {
+        imported.dailyXp = 0;
+        if (imported.lastStudyDate && imported.lastStudyDate !== yesterdayStr()) imported.streak = 0;
+      }
+      try {
+        localStorage.setItem(KEY, JSON.stringify(imported));
+      } catch (error) {
+        console.error("Impossible d'importer la progression locale :", error);
+        throw error;
+      }
+      state = imported;
       return state;
     },
     recordAnswer(q, isCorrect, semesterId, subjectId) {
@@ -141,6 +322,13 @@
         state.answeredCorrectIds[q.id] = true;
         if (!q.isGenerated) state.answeredRealIds[q.id] = true;
         state.mistakes = state.mistakes.filter((m) => m.id !== q.id);
+        const schedule = state.reviewSchedule[q.id];
+        if (schedule) {
+          schedule.box = Math.min(schedule.box + 1, REVIEW_INTERVALS.length);
+          schedule.intervalDays = REVIEW_INTERVALS[schedule.box - 1];
+          schedule.lastReviewedAt = Date.now();
+          schedule.dueAt = schedule.lastReviewedAt + schedule.intervalDays * DAY_MS;
+        }
       } else {
         if (!state.mistakes.some((m) => m.id === q.id)) {
           state.mistakes.unshift({
@@ -150,8 +338,30 @@
             missedAt: Date.now()
           });
         }
+        state.reviewSchedule[q.id] = {
+          box: 0,
+          dueAt: Date.now(),
+          lastReviewedAt: Date.now(),
+          intervalDays: 0
+        };
       }
       save();
+    },
+    completeExam(result) {
+      state.examResults.push({
+        accuracy: boundedNumber(result.accuracy, 0, 0, 100),
+        correct: Math.floor(boundedNumber(result.correct, 0)),
+        total: Math.floor(boundedNumber(result.total, 0)),
+        durationMinutes: Math.floor(boundedNumber(result.durationMinutes, 0, 0, 1440)),
+        completedAt: Date.now()
+      });
+      state.examResults = state.examResults.slice(-50);
+      state.xp += Math.max(0, Math.floor(boundedNumber(result.xpEarned, 0)));
+      state.dailyXp += Math.max(0, Math.floor(boundedNumber(result.xpEarned, 0)));
+      touchStudyDay();
+      const newBadges = checkBadges();
+      save();
+      return newBadges;
     },
     loseHeart() {
       state.hearts = Math.max(0, state.hearts - 1);

@@ -15,9 +15,14 @@ BinfoLingo est une application web de révision pour les étudiants en BINFO. El
 - **Leçons guidées** : questions regroupées par unité, avec un défi de synthèse en fin de parcours.
 - **Cinq formats de quiz** : choix multiple, réponses multiples, vrai/faux, réponse écrite et associations.
 - **Révisions personnalisées** : entraînement rapide, mélange par semestre et reprise des erreurs.
-- **Progression** : XP, objectif quotidien, série de jours, vies, suivi des leçons et badges.
-- **Confort d'utilisation** : affichage des formules avec KaTeX, thèmes clair/sombre, effets sonores et interface adaptée au mobile.
-- **Progression enregistrée localement** dans le navigateur (`localStorage`).
+- **Mode examen chronométré** : durée configurable, score et historique des sessions.
+- **Recherche multicritère** : filtre par semestre, matière, difficulté, origine et année.
+- **Révision espacée et favoris** : questions à revoir automatiquement, quiz et fiches de mémorisation.
+- **Statistiques détaillées** : maîtrise par matière, thèmes à retravailler et résultats d'examen.
+- **Sauvegarde de progression** : export JSON, import validé avec confirmation de remplacement et réinitialisation depuis les paramètres.
+- **Progression enregistrée localement** dans le navigateur (`localStorage`), sans compte ni envoi vers un serveur.
+- **Application installable et utilisable hors ligne** : après une première ouverture sur HTTPS ou localhost, le site, les banques et les formules restent disponibles hors connexion.
+- **Confort d'utilisation** : formules rendues localement avec KaTeX, thèmes clair/sombre, effets sonores et interface adaptée au mobile.
 
 Les questions sont identifiées comme annales ou exercices générés dans l'interface afin de distinguer leur source.
 
@@ -31,13 +36,15 @@ python3 -m http.server 8000
 
 Ouvre ensuite [http://localhost:8000](http://localhost:8000).
 
-Une connexion Internet est nécessaire pour charger les polices et KaTeX depuis leurs CDN. Les fichiers de l'application et les banques de questions restent dans le dépôt.
+Le service worker met en cache l'application et les banques lors de la première ouverture. Les polices web demandent une connexion, mais une police système de remplacement est utilisée hors ligne.
 
 ## Structure du projet
 
 ```text
 .
 ├── index.html          # Point d'entrée de l'application
+├── manifest.webmanifest # Métadonnées d'installation PWA
+├── sw.js               # Cache hors ligne de l'application et des banques
 ├── styles.css          # Styles et mise en page responsive
 ├── data/
 │   ├── registry.js     # Catalogue des semestres et matières
@@ -47,5 +54,6 @@ Une connexion Internet est nécessaire pour charger les polices et KaTeX depuis 
 │   ├── storage.js      # Progression et badges
 │   ├── sound.js        # Effets sonores
 │   └── mascot.js       # Mascotte et confettis
+├── vendor/katex/       # KaTeX et polices pour les maths hors ligne (licence incluse)
 └── screenshots/        # Captures intégrées à ce README
 ```
