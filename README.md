@@ -33,7 +33,7 @@ Les questions sont identifiées comme annales ou exercices générés dans l'int
 
 ## Télécharger l'application
 
-La dernière version bêta est publiée sur [GitHub Releases](https://github.com/kponton-clevy/site-web-etudiant/releases/tag/v0.1.0-beta.2) :
+La dernière version bêta est publiée sur [GitHub Releases](https://github.com/kponton-clevy/site-web-etudiant/releases/tag/v0.1.0-beta.3) :
 
 - **Windows** : installateur `.exe` (x64).
 - **macOS** : image `.dmg` universelle pour Intel et Apple Silicon.

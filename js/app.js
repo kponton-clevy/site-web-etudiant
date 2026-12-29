@@ -102,7 +102,8 @@
         unit: localized.unit || q.unit || "Révisions clés",
         _groupUnit: q.unit || "Révisions clés",
         difficulty: q.difficulty || 1,
-        isGenerated: Boolean(q.isGenerated)
+        isGenerated: Boolean(q.isGenerated),
+        isBonus: Boolean(q.isBonus)
       };
     });
   }
@@ -1451,7 +1452,7 @@
         <p class="page-subtitle">${ui.flashcardIndex + 1} / ${questions.length} · ${escapeHtml(subject.name)} · ${escapeHtml(q.unit)}</p>
       </div>
       <article class="flashcard">
-        <div class="flashcard-label">${q.isGenerated ? "Exercice généré" : "Annale"} · ${escapeHtml(q.source)}</div>
+        <div class="flashcard-label">${q.isBonus ? "🎁 Campagne bonus" : q.isGenerated ? "Exercice généré" : "Annale"} · ${escapeHtml(q.source)}</div>
         <div class="flashcard-question">${escapeHtml(q.question)}</div>
         ${q.code ? `<pre class="code-block"><code>${escapeHtml(q.code)}</code></pre>` : ""}
         ${ui.flashcardRevealed
@@ -1832,7 +1833,7 @@
           <div class="quiz-meta-row">
             <span class="type-label">${typeLabels[q.type] || "Question"}</span>
             <span class="source-badge ${q.isGenerated ? "generated" : "real"}">
-              ${q.isGenerated ? "✨ Exercice généré" : "🎓 Annale"} • ${escapeHtml(q.source)}
+              ${q.isBonus ? "🎁 Campagne bonus" : q.isGenerated ? "✨ Exercice généré" : "🎓 Annale"} • ${escapeHtml(q.source)}
             </span>
             <span class="difficulty-dots" title="Difficulté ${q.difficulty}/3">${diffDots}</span>
             <button class="favorite-button ${state.favoriteIds[q.id] ? "is-favorite" : ""}" data-action="toggle-favorite" data-id="${escapeHtml(q.id)}" aria-label="${state.favoriteIds[q.id] ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${Boolean(state.favoriteIds[q.id])}">${state.favoriteIds[q.id] ? "★" : "☆"}</button>

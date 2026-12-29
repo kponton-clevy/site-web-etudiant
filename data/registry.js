@@ -66,6 +66,14 @@ window.BinfoData = {
           color: "#FF4B4B",
           colorDark: "#EA2B2B",
           desc: "Types, boucles, fonctions, tableaux et récursivité"
+        },
+        {
+          id: "programming_1_bonus",
+          name: "Programming 1 — Bonus",
+          emoji: "🎁",
+          color: "#FF5A5F",
+          colorDark: "#C93F44",
+          desc: "Campagne bonus basée sur les exemples des lectures et les exercices des labs"
         }
       ]
     },
