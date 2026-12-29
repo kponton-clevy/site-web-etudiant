@@ -38,8 +38,9 @@ La dernière version bêta est publiée sur [GitHub Releases](https://github.com
 - **Windows** : installateur `.exe` (x64).
 - **macOS** : image `.dmg` universelle pour Intel et Apple Silicon.
 - **Linux** : `.AppImage` ou paquet Debian `.deb` (x64).
+- **Android** : APK bêta installable manuellement (Android 7.0 ou ultérieur).
 
-Les installateurs Windows et macOS ne sont pas signés; le système peut afficher un avertissement au premier lancement. Cette version est une bêta.
+L’APK Android est une version bêta à installer manuellement, non destinée au Play Store. Les installateurs Windows et macOS ne sont pas signés; le système peut afficher un avertissement au premier lancement. Cette version est une bêta.
 
 ## Utiliser la version navigateur/PWA
 

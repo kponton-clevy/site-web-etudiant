@@ -12,11 +12,14 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test",
+    "prepare:android": "node scripts/prepare-android.cjs && cap sync android",
+    "build:android": "npm run prepare:android && cd android && ./gradlew assembleDebug",
     "build:win": "electron-builder --win nsis --x64 --publish never",
     "build:mac": "electron-builder --mac dmg --universal --publish never",
     "build:linux": "electron-builder --linux --x64 --publish never"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
     "electron": "45.8.2",
     "electron-builder": "26.18.0"
   },
@@ -93,5 +96,9 @@
         }
       ]
     }
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/core": "^8.7.2"
   }
 }

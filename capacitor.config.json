@@ -1,0 +1,8 @@
+{
+  "appId": "fr.binfolingo.app",
+  "appName": "BinfoLingo",
+  "webDir": "android-web",
+  "server": {
+    "androidScheme": "https"
+  }
+}
