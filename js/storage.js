@@ -98,6 +98,7 @@
       ...defaults,
       schemaVersion: SCHEMA_VERSION,
       onboarded: typeof candidate.onboarded === "boolean" ? candidate.onboarded : defaults.onboarded,
+      language: ["fr", "en"].includes(candidate.language) ? candidate.language : null,
       activeSemester: semester,
       activeSubject: validId(candidate.activeSubject) ? candidate.activeSubject : defaults.activeSubject,
       xp: Math.floor(boundedNumber(candidate.xp, defaults.xp)),
@@ -140,6 +141,7 @@
     return {
       schemaVersion: SCHEMA_VERSION,
       onboarded: false,
+      language: null,
       activeSemester: "s1",
       activeSubject: "maths_discretes_1",
       xp: 0,
@@ -301,6 +303,7 @@
     validateBackup,
     importBackup(payload) {
       const imported = validateBackup(payload);
+      if (!imported.language) imported.language = state.language;
       if (imported.lastStudyDate !== todayStr()) {
         imported.dailyXp = 0;
         if (imported.lastStudyDate && imported.lastStudyDate !== yesterdayStr()) imported.streak = 0;
@@ -368,8 +371,9 @@
       save();
       return state.hearts;
     },
-    refillHearts(amount = 5) {
-      state.hearts = Math.min(state.maxHearts, state.hearts + amount);
+    refillHearts(amount = 2) {
+      const refill = Number.isFinite(amount) ? Math.max(0, Math.floor(amount)) : 0;
+      state.hearts = Math.min(state.maxHearts, state.hearts + refill);
       save();
       return state.hearts;
     },
@@ -387,7 +391,6 @@
           lastAt: Date.now()
         };
       }
-      // Small heart bonus on finishing a practice/review lesson
       const newBadges = checkBadges();
       save();
       return newBadges;
@@ -397,7 +400,8 @@
       save();
     },
     resetAll() {
-      state = defaultState();
+      const language = state.language;
+      state = { ...defaultState(), language };
       save();
       return state;
     }

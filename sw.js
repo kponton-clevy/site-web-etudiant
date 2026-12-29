@@ -1,4 +1,4 @@
-const CACHE_NAME = "binfolingo-shell-v1";
+const CACHE_NAME = "binfolingo-shell-v2";
 const BASE_URL = new URL("./", self.registration.scope);
 const PRECACHE_PATHS = [
   "./",
@@ -7,6 +7,7 @@ const PRECACHE_PATHS = [
   "./assets/icon.svg",
   "./styles.css",
   "./data/registry.js",
+  "./data/en.js",
   "./data/sem1.js",
   "./data/sem2.js",
   "./data/sem3.js",
@@ -16,6 +17,9 @@ const PRECACHE_PATHS = [
   "./js/storage.js",
   "./js/mascot.js",
   "./js/app.js",
+  "./js/en-ui.js",
+  "./js/i18n.js",
+  "./js/quiz-utils.js",
   "./vendor/katex/katex.min.css",
   "./vendor/katex/katex.min.js",
   "./vendor/katex/contrib/auto-render.min.js",

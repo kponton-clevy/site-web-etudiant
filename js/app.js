@@ -29,6 +29,7 @@
     searchFilters: { query: "", semester: "all", subject: "all", difficulty: "all", source: "all", year: "" },
     searchResults: null,
     flashcardIndex: 0,
+    flashcardOrder: null,
     flashcardRevealed: false,
     pendingImport: null
   };
@@ -57,12 +58,7 @@
   }
 
   function shuffle(arr) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
+    return window.BinfoQuizUtils.shuffle(arr);
   }
 
   function showToast(msg) {
@@ -74,25 +70,41 @@
   }
 
   function getSemester(semId) {
-    return window.BinfoData.semesters.find((s) => s.id === semId) || window.BinfoData.semesters[0];
+    const semester = window.BinfoData.semesters.find((s) => s.id === semId) || window.BinfoData.semesters[0];
+    const translated = window.BinfoStorage.getState().language === "en"
+      ? window.BinfoTranslations?.registry?.[semester.id]
+      : null;
+    return translated ? { ...semester, ...translated } : semester;
   }
 
   function getSubject(semId, subjId) {
     const sem = getSemester(semId);
-    return sem.subjects.find((s) => s.id === subjId) || sem.subjects[0];
+    const subject = sem.subjects.find((s) => s.id === subjId) || sem.subjects[0];
+    const translated = window.BinfoStorage.getState().language === "en"
+      ? window.BinfoTranslations?.registry?.[semId]?.subjects?.[subject.id]
+      : null;
+    return translated ? { ...subject, ...translated } : subject;
   }
 
   function getRawQuestions(semId, subjId) {
     const list = (window.BinfoData.questions[semId] && window.BinfoData.questions[semId][subjId]) || [];
-    return list.map((q, idx) => ({
-      ...q,
-      id: q.id || `${semId}_${subjId}_${idx}`,
-      semesterId: semId,
-      subjectId: subjId,
-      unit: q.unit || "Révisions clés",
-      difficulty: q.difficulty || 1,
-      isGenerated: Boolean(q.isGenerated)
-    }));
+    const translations = window.BinfoStorage.getState().language === "en"
+      ? window.BinfoTranslations?.questions?.[semId]?.[subjId]
+      : null;
+    return list.map((q, idx) => {
+      const localized = translations?.[idx] || {};
+      return {
+        ...q,
+        ...localized,
+        id: q.id || `${semId}_${subjId}_${idx}`,
+        semesterId: semId,
+        subjectId: subjId,
+        unit: localized.unit || q.unit || "Révisions clés",
+        _groupUnit: q.unit || "Révisions clés",
+        difficulty: q.difficulty || 1,
+        isGenerated: Boolean(q.isGenerated)
+      };
+    });
   }
 
   function ensureSemesterLoaded(semId) {
@@ -145,13 +157,14 @@
     // Group by unit preserving order of appearance
     const unitMap = new Map();
     for (const q of qs) {
-      if (!unitMap.has(q.unit)) unitMap.set(q.unit, []);
-      unitMap.get(q.unit).push(q);
+      if (!unitMap.has(q._groupUnit)) unitMap.set(q._groupUnit, []);
+      unitMap.get(q._groupUnit).push(q);
     }
 
     const units = [];
     let uIdx = 0;
-    for (const [unitTitle, unitQs] of unitMap.entries()) {
+    for (const [, unitQs] of unitMap.entries()) {
+      const unitTitle = unitQs[0].unit;
       const [color, colorDark] = UNIT_COLORS[uIdx % UNIT_COLORS.length];
       const lessons = [];
       for (let i = 0; i < unitQs.length; i += LESSON_SIZE) {
@@ -207,8 +220,43 @@
   }
 
   function applyTheme() {
-    const theme = window.BinfoStorage.getState().theme || "light";
+    const state = window.BinfoStorage.getState();
+    const theme = state.theme || "light";
     document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.lang = state.language === "en" ? "en" : "fr";
+    document.title = state.language === "en"
+      ? "BinfoLingo — Study for your BINFO exams"
+      : "BinfoLingo — Révise tes examens BINFO comme sur Duolingo";
+    document.querySelector('meta[name="description"]')?.setAttribute(
+      "content",
+      state.language === "en"
+        ? "Interactive BINFO exam revision app for semesters 1 to 5."
+        : "Plateforme de révision interactive de type Duolingo basée sur les annales BINFO (Semestres 1 à 5)."
+    );
+  }
+
+  function localizeRenderedUi() {
+    const language = window.BinfoStorage.getState().language;
+    if (window.BinfoI18n) {
+      window.BinfoI18n.translate(appEl, language);
+      window.BinfoI18n.translate(modalRoot, language);
+    }
+  }
+
+  function renderLanguagePicker() {
+    return `
+      <div class="hero-page">
+        <section class="panel-card" style="max-width:560px;margin:12vh auto;text-align:center;">
+          ${window.BinfoMascot.owlSvg("happy", 110)}
+          <h1 class="page-title">Choose your language / Choisis ta langue</h1>
+          <p class="page-subtitle">You can change it later in Settings. / Tu pourras la modifier dans les paramètres.</p>
+          <div class="backup-actions" style="justify-content:center;">
+            <button class="btn btn-blue btn-lg" data-action="choose-language" data-language="fr">🇫🇷 Français</button>
+            <button class="btn btn-green btn-lg" data-action="choose-language" data-language="en">🇬🇧 English</button>
+          </div>
+        </section>
+      </div>
+    `;
   }
 
   function renderMath(root) {
@@ -274,7 +322,12 @@
   function startQuiz(config) {
     // config: { title, lessonKey, questions, mode, semesterId, subjectId, durationMinutes }
     stopExamTimer();
-    const qs = config.questions.map((q) => prepareQuestion(q));
+    const mode = config.mode || "lesson";
+    if (mode === "lesson" && !window.BinfoQuizUtils.canStartLesson(window.BinfoStorage.getState().hearts)) {
+      showNoHeartsModal();
+      return;
+    }
+    const qs = window.BinfoQuizUtils.createQuizQueue(config.questions, prepareQuestion);
     if (!qs.length) {
       showToast("Aucune question disponible pour ce filtre.");
       return;
@@ -321,8 +374,32 @@
     }
   }
 
+  function showNoHeartsModal(question) {
+    const answer = question ? ` Réponse attendue : ${formatCorrectAnswer(question)}.` : "";
+    ui.modal = {
+      mood: "sad",
+      title: "Plus de vies",
+      body: `Tu as utilisé ta dernière vie.${answer} Les réponses données sont conservées, mais cette leçon ne sera pas créditée. Lance un entraînement gratuit pour récupérer jusqu'à 2 vies.`,
+      buttons: [
+        { label: "🎲 Lancer un entraînement (+2 vies)", cls: "btn-green", action: "start-heart-refill" },
+        { label: "Fermer", cls: "btn-outline", action: "close-modal" }
+      ]
+    };
+    render();
+  }
+
+  function stopLessonAtZeroHearts(question) {
+    ui.quiz = null;
+    ui.view = "learn";
+    showNoHeartsModal(question);
+  }
+
   function startLessonByKey(lessonKey) {
     const state = window.BinfoStorage.getState();
+    if (!window.BinfoQuizUtils.canStartLesson(state.hearts)) {
+      showNoHeartsModal();
+      return;
+    }
     const units = buildUnitsAndLessons(state.activeSemester, state.activeSubject, state.sourceFilter);
     let found = null;
     for (const u of units) {
@@ -343,7 +420,7 @@
 
   function startMistakesReview() {
     const state = window.BinfoStorage.getState();
-    const qs = state.mistakes.map((m) => findQuestionById(m.id)).filter(Boolean).slice(0, 10);
+    const qs = shuffle(state.mistakes.map((m) => findQuestionById(m.id)).filter(Boolean)).slice(0, 10);
     if (!qs.length) {
       showToast("Tu n'as aucune erreur en attente !");
       return;
@@ -423,6 +500,13 @@
   function getFavoriteQuestions() {
     const favoriteIds = window.BinfoStorage.getState().favoriteIds;
     return getAllQuestions().filter((q) => favoriteIds[q.id]);
+  }
+
+  function getFlashcardQuestions() {
+    const questions = getFavoriteQuestions();
+    if (!ui.flashcardOrder) return questions;
+    const byId = new Map(questions.map((question) => [question.id, question]));
+    return ui.flashcardOrder.map((id) => byId.get(id)).filter(Boolean);
   }
 
   function loadFavoritesAndRun(callback) {
@@ -562,6 +646,10 @@
       // Only deduct hearts in normal lessons, not review/practice refill mode
       if (qz.mode === "lesson") {
         window.BinfoStorage.loseHeart();
+        if (window.BinfoStorage.getState().hearts === 0) {
+          stopLessonAtZeroHearts(q);
+          return;
+        }
       }
       window.BinfoSound.wrong();
       if (!isRetry) {
@@ -582,7 +670,14 @@
     qz.feedbackAnswerText = formatCorrectAnswer(q);
     if (!qz.firstTrySeen.has(q.id)) qz.firstTrySeen.add(q.id);
     if (!qz.retryIds.has(q.id)) qz.retryIds.add(q.id);
-    if (qz.mode === "exam") {
+    if (qz.mode === "lesson") {
+      window.BinfoStorage.recordAnswer(q, false, q.semesterId || qz.semesterId, q.subjectId || qz.subjectId);
+      window.BinfoStorage.loseHeart();
+      if (window.BinfoStorage.getState().hearts === 0) {
+        stopLessonAtZeroHearts(q);
+        return;
+      }
+    } else if (qz.mode === "exam") {
       window.BinfoStorage.recordAnswer(q, false, q.semesterId || qz.semesterId, q.subjectId || qz.subjectId);
     }
     window.BinfoSound.wrong();
@@ -593,6 +688,10 @@
     const qz = ui.quiz;
     const q = currentQ();
     if (!qz || !q) return;
+    if (qz.mode === "lesson" && !window.BinfoQuizUtils.canStartLesson(window.BinfoStorage.getState().hearts)) {
+      stopLessonAtZeroHearts(q);
+      return;
+    }
 
     const wasWrong = qz.status === "wrong";
     qz.queue.shift();
@@ -1329,7 +1428,7 @@
   }
 
   function renderFlashcardsView() {
-    const questions = getFavoriteQuestions();
+    const questions = getFlashcardQuestions();
     const q = questions[ui.flashcardIndex] || null;
     if (!q) {
       return `
@@ -1476,7 +1575,7 @@
           <section class="panel-card">
             <h3>⏱️ Examens blancs (${state.examResults.length})</h3>
             ${recentExams.length ? `<ol class="exam-history-list">${recentExams.map((exam) => `
-              <li><span>${new Date(exam.completedAt).toLocaleDateString("fr-FR")} · ${exam.correct}/${exam.total} · ${exam.durationMinutes} min</span><strong>${exam.accuracy}%</strong></li>
+              <li><span>${new Date(exam.completedAt).toLocaleDateString(state.language === "en" ? "en-US" : "fr-FR")} · ${exam.correct}/${exam.total} · ${exam.durationMinutes} min</span><strong>${exam.accuracy}%</strong></li>
             `).join("")}</ol>` : `<p class="panel-sub">Tes résultats d'examen apparaîtront ici.</p>`}
           </section>
         </div>
@@ -1498,6 +1597,11 @@
 
       <div class="panel-card" style="margin-top:26px;">
         <h3>⚙️ Paramètres</h3>
+        <p class="panel-sub">Langue de l’application</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
+          <button class="filter-pill ${state.language === "fr" ? "active" : ""}" data-action="choose-language" data-language="fr">🇫🇷 Français</button>
+          <button class="filter-pill ${state.language === "en" ? "active" : ""}" data-action="choose-language" data-language="en">🇬🇧 English</button>
+        </div>
         <p class="panel-sub">Objectif quotidien : <strong>${state.dailyGoal} XP / jour</strong></p>
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
           ${[30, 50, 100, 150]
@@ -1821,21 +1925,30 @@
           </div>
         </div>
       </div>`;
+    localizeRenderedUi();
   }
 
   function render() {
     applyTheme();
     const state = window.BinfoStorage.getState();
 
+    if (!state.language) {
+      appEl.innerHTML = renderLanguagePicker();
+      renderModal();
+      return;
+    }
+
     if (!state.onboarded) {
       appEl.innerHTML = renderOnboarding();
       renderModal();
+      localizeRenderedUi();
       return;
     }
 
     if (ui.view === "quiz") {
       appEl.innerHTML = renderQuizView();
       renderModal();
+      localizeRenderedUi();
       renderMath(appEl);
       const inp = document.getElementById("quiz-text-input");
       if (inp) {
@@ -1855,6 +1968,7 @@
     if (ui.view === "complete") {
       appEl.innerHTML = renderCompleteView();
       renderModal();
+      localizeRenderedUi();
       return;
     }
 
@@ -1875,6 +1989,7 @@
       </div>
     `;
     renderModal();
+    localizeRenderedUi();
     renderMath(appEl);
   }
 
@@ -1888,6 +2003,12 @@
     const action = el.dataset.action;
 
     switch (action) {
+      case "choose-language": {
+        window.BinfoStorage.update({ language: el.dataset.language });
+        window.BinfoSound.click();
+        render();
+        break;
+      }
       case "pick-semester": {
         const semId = el.dataset.sem;
         const sem = getSemester(semId);
@@ -1992,16 +2113,17 @@
         loadFavoritesAndRun(() => {
           ui.view = "flashcards";
           ui.flashcardIndex = 0;
+          ui.flashcardOrder = shuffle(getFavoriteQuestions().map((question) => question.id));
           ui.flashcardRevealed = false;
           render();
           window.scrollTo({ top: 0, behavior: "smooth" });
         });
         break;
       case "start-search-quiz": {
-        const questions = (ui.searchResults || [])
+        const questions = shuffle((ui.searchResults || [])
           .map((id) => findQuestionById(id))
           .filter(Boolean)
-          .slice(0, 20);
+        ).slice(0, 20);
         startQuiz({
           title: "Quiz de recherche",
           mode: "practice",
@@ -2013,8 +2135,12 @@
       }
       case "toggle-favorite": {
         const isFavorite = window.BinfoStorage.toggleFavorite(el.dataset.id);
+        if (ui.view === "flashcards") {
+          if (isFavorite && !ui.flashcardOrder.includes(el.dataset.id)) ui.flashcardOrder.push(el.dataset.id);
+          if (!isFavorite) ui.flashcardOrder = ui.flashcardOrder.filter((id) => id !== el.dataset.id);
+        }
         if (ui.view === "flashcards" && !isFavorite) {
-          ui.flashcardIndex = Math.max(0, Math.min(ui.flashcardIndex, getFavoriteQuestions().length - 1));
+          ui.flashcardIndex = Math.max(0, Math.min(ui.flashcardIndex, getFlashcardQuestions().length - 1));
           ui.flashcardRevealed = false;
         }
         render();
@@ -2030,7 +2156,7 @@
         render();
         break;
       case "flashcard-next":
-        ui.flashcardIndex = Math.min(getFavoriteQuestions().length - 1, ui.flashcardIndex + 1);
+        ui.flashcardIndex = Math.min(getFlashcardQuestions().length - 1, ui.flashcardIndex + 1);
         ui.flashcardRevealed = false;
         render();
         break;
@@ -2121,21 +2247,18 @@
         ui.modal = {
           mood: s.hearts === 0 ? "sad" : "idle",
           title: `Vies : ${s.hearts}/${s.maxHearts} ❤️`,
-          body: "Chaque erreur en leçon retire 1 vie — mais tu peux continuer à réviser librement ou recharger tes vies grâce au mode Entraînement / Révision des erreurs !",
+          body: "Chaque erreur ou question passée en leçon retire une vie. Termine un entraînement ou une révision pour récupérer jusqu'à 2 vies.",
           buttons: [
-            { label: "🔁 Réviser pour recharger (+2 ❤️)", cls: "btn-green", action: "modal-refill-hearts" },
+            { label: "🎲 Lancer un entraînement (+2 ❤️)", cls: "btn-green", action: "start-heart-refill" },
             { label: "Fermer", cls: "btn-outline", action: "close-modal" }
           ]
         };
         renderModal();
         break;
       }
-      case "modal-refill-hearts":
+      case "start-heart-refill":
         ui.modal = null;
-        window.BinfoStorage.refillHearts(5);
-        showToast("❤️ Vies rechargées à 5/5 !");
-        window.BinfoSound.match();
-        render();
+        startQuickMix(false);
         break;
       case "confirm-quit-quiz":
         ui.modal = {

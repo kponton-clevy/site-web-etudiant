@@ -15,7 +15,10 @@ Des installateurs bêta sont disponibles pour Windows, macOS et Linux. Une versi
 
 - **Semestres 1 à 5** : choix d'un semestre et d'une matière, avec chargement des banques de questions à la demande.
 - **Leçons guidées** : questions regroupées par unité, avec un défi de synthèse en fin de parcours.
+- **Questions mélangées** à chaque lancement de quiz, sans modifier l'organisation du parcours.
+- **Français / English** : choix de la langue au premier lancement, modifiable ensuite dans les paramètres; questions et interface suivent la langue choisie.
 - **Cinq formats de quiz** : choix multiple, réponses multiples, vrai/faux, réponse écrite et associations.
+- **Vies** : les erreurs et questions passées coûtent une vie en leçon; les entraînements et révisions terminés rendent jusqu'à deux vies.
 - **Révisions personnalisées** : entraînement rapide, mélange par semestre et reprise des erreurs.
 - **Mode examen chronométré** : durée configurable, score et historique des sessions.
 - **Recherche multicritère** : filtre par semestre, matière, difficulté, origine et année.
@@ -30,7 +33,7 @@ Les questions sont identifiées comme annales ou exercices générés dans l'int
 
 ## Télécharger l'application
 
-La dernière version bêta est publiée sur [GitHub Releases](https://github.com/kponton-clevy/site-web-etudiant/releases/tag/v0.1.0-beta.1) :
+La dernière version bêta est publiée sur [GitHub Releases](https://github.com/kponton-clevy/site-web-etudiant/releases/tag/v0.1.0-beta.2) :
 
 - **Windows** : installateur `.exe` (x64).
 - **macOS** : image `.dmg` universelle pour Intel et Apple Silicon.
